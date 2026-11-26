@@ -2673,7 +2673,20 @@ function saveInvRec(){
   const rid=uid(),eid=Date.now(),cat=resgateCat(ctx),invObj=F.invs.find(i=>i.id===id)||{id,qtd:0,preco:0},nm=invFind(ctx,id).n;
   const qv=parseNum($('#ir_qv')?$('#ir_qv').value:'')||0,taxas=parseNum($('#ir_taxas')?$('#ir_taxas').value:'')||0;
   let ganho,custoVend;
-  if(qv>0){const pu=invPurchases(ctx,invObj);if(pu.avgPreco!==null){custoVend=Math.round(qv*pu.avgPreco*100)/100;ganho=Math.round((v-taxas-custoVend)*100)/100}}
+  if(qv>0){const pu=invPurchases(ctx,invObj);if(pu.avgPreco!==null){
+    custoVend=Math.round(qv*pu.avgPreco*100)/100;
+    // Venda de todas as cotas que restam: o custo baixado é o que de fato entrou na carteira
+    // (valor dos aportes, com taxas), não qtd × preço unitário, que pode diferir em centavos
+    // por arredondamento ou corretagem e deixaria um saldo residual após zerar a posição.
+    if(qv>=pu.qtdPos-0.0001){
+      const resC={};allCats(ctx).forEach(c=>{if(c.kind==='res')resC[c.id]=1});
+      let book=(invObj.saldoIni||0);
+      F.entries.forEach(e=>{if(e&&(e.inv||'')===id&&resC[e.cat]&&e.pago)book+=e.valor});
+      F.invRecs.forEach(r=>{if(r&&r.inv===id&&r.tipo==='resg'){book-=(r.custoVend!=null?r.custoVend:(r.ganho!=null?r.valor-(r.taxas||0)-r.ganho:r.valor))}});
+      if(book>0)custoVend=Math.round(book*100)/100;
+    }
+    ganho=Math.round((v-taxas-custoVend)*100)/100;
+  }}
   F.invRecs.push({id:rid,inv:id,date,tipo:'resg',valor:v,entryId:eid,qtdVend:qv>0?qv:undefined,taxas:taxas>0?taxas:undefined,ganho,custoVend});
   F.entries.push({id:eid,date,cat,desc:'Resgate · '+nm,valor:v,fv:'Variável',pa:1,pt:1,qtd:1,fromRec:rid,pago:true});
   save();ui.sheet=null;render();toast(ganho!==undefined?'Resgate lançado · ganho de capital '+brl(ganho):'Resgate lançado como receita '+(ctx==='PJ'?'no Negócio (PJ)':'no Pessoal (PF)'));
